@@ -27,6 +27,16 @@ interface ProfileInvocation {
   args: string[]
 }
 
+/** Boot a named profile, verify the host tree mounts, and exit with a verdict. */
+interface HealthCheckInvocation {
+  mode: 'health-check'
+  profile: string
+  /** Extra patch-list overlays applied after the profile's own layer, in argv order. */
+  patches: string[]
+  /** Inner arguments for the booted app (e.g. `--port 0` for the web app). */
+  args: string[]
+}
+
 /** Print a composed profile tree and exit without booting. */
 interface DumpConfigInvocation {
   mode: 'dump-config'
@@ -45,13 +55,14 @@ interface PluginInvocation {
 }
 
 /** The resolved `dsh` invocation. Help, version, and errors exit inside {@link parseDshArgs}. */
-export type DshInvocation = ProfileInvocation | DumpConfigInvocation | PluginInvocation
+export type DshInvocation = ProfileInvocation | DumpConfigInvocation | PluginInvocation | HealthCheckInvocation
 
 /** Launcher flags shared by the default command and the `web` alias. */
 interface BootOptions {
   patch?: string[]
   dumpConfig?: boolean
   dumpDefaultConfig?: boolean
+  healthCheck?: boolean
 }
 
 /**
@@ -83,6 +94,12 @@ Examples:
 function resolveBoot(program: Command, profile: string, options: BootOptions, args: string[]): DshInvocation {
   const patches = options.patch ?? []
   if (patches.includes('')) program.error('error: --patch needs a path')
+  if (options.healthCheck === true) {
+    if (options.dumpConfig === true || options.dumpDefaultConfig === true) {
+      program.error('error: --health-check and config dumps are mutually exclusive')
+    }
+    return { mode: 'health-check', profile, patches, args }
+  }
   if (options.dumpConfig !== true && options.dumpDefaultConfig !== true) {
     return { mode: 'profile', profile, patches, args }
   }
@@ -132,6 +149,7 @@ export function parseDshArgs(argv: readonly string[], version: string): DshInvoc
     .option('--patch <path>', 'extra patch-list overlay applied after the profile layer (repeatable)', collect)
     .option('--dump-config', 'print the composed profile tree and exit')
     .option('--dump-default-config', 'print the profile tree without its user layer or --patch overlays and exit')
+    .option('--health-check', 'boot the profile, exit 0 when the host tree mounts, exit 1 on failure or timeout (trial verification)')
     .action((args: string[], options: BootOptions & { profile?: string }) => {
       // With the app owning -h, the launcher's own help is what a bare
       // `dsh -h` (no profile to hand it to) must print.
@@ -148,8 +166,9 @@ export function parseDshArgs(argv: readonly string[], version: string): DshInvoc
   const rejectParentOptions = (command: string): void => {
     const parent = program.opts<BootOptions & { profile?: string }>()
     if (parent.profile !== undefined || parent.patch !== undefined
-      || parent.dumpConfig !== undefined || parent.dumpDefaultConfig !== undefined) {
-      program.error(`error: ${command} takes none of parent --profile, --patch, --dump-config, or --dump-default-config`)
+      || parent.dumpConfig !== undefined || parent.dumpDefaultConfig !== undefined
+      || parent.healthCheck !== undefined) {
+      program.error(`error: ${command} takes none of parent --profile, --patch, --dump-config, --dump-default-config, or --health-check`)
     }
   }
 

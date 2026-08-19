@@ -12,6 +12,10 @@ The `dsh` command is the product launcher for profiles: ordered stacks of plugin
 | `dsh --profile headless "job"` | Run one fresh persisted session, print the final answer, and exit. |
 | `dsh web` | Alias of `--profile web`. |
 | `dsh plugin --profile <name> <pnpm args>` | Manage a profile's plugins by forwarding to pnpm in the profile directory. |
+| `dsh plugin --profile <name> add <spec>` | Trial-clone install: runs the package operation on a hard-linked clone, verifies it with a headless health-check boot, and promotes into the live profile only when the trial boots. A failed or hung trial leaves the live profile untouched. |
+| `dsh plugin --profile <name> safe-mode on\|off\|status` | The boot guard: count crashed boots and skip every non-core bundle once the threshold (2) is reached. `off` restores all bundles for the next boot. |
+| `dsh plugin --profile <name> bisect` | Binary-search the user bundles for the one that breaks the boot, using the same headless probe. |
+| `dsh --profile <name> --health-check [app args]` | Boot the profile and exit 0 when the host tree mounts, 1 on failure or timeout. Used by trial verification and bisect; never mutates profile state. |
 
 The invoking directory is the default workspace root. The `web` and `headless` profiles auto-initialize on first use from shipped templates; any other profile must be created through `dsh plugin`.
 

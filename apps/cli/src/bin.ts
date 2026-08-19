@@ -37,6 +37,16 @@ switch (invocation.mode) {
     })
     break
   }
+  case 'health-check': {
+    const { runHealthCheck } = await import('./health-check.ts')
+    await runHealthCheck({
+      environment: loadLayeredEnv('dsh'),
+      profile: invocation.profile,
+      patchFiles: invocation.patches,
+      args: invocation.args,
+    })
+    break
+  }
   case 'plugin': {
     const { runPlugin } = await import('./plugin.ts')
     process.exit(runPlugin(invocation.profile, invocation.args))

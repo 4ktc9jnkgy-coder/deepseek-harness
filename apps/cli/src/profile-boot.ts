@@ -25,11 +25,14 @@ import {
   loadOptionalPatches,
   loadOverlayPatches,
   loadProfile,
+  DEFAULT_PROFILE_BUNDLES,
   PROFILE_PATCH_FILENAME,
+  PROFILE_TEMPLATES,
   watchUserPatches,
   type Profile,
 } from '@deepseek-ai/dsh-app-boot'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
+import { armSafeBoot, disarmSafeBoot } from './safe-boot.ts'
 
 /** Shipped agent-preset root: beside this app's own config, in both source and built layouts. */
 const SHIPPED_PRESET_ROOT = fileURLToPath(new URL('../config/agent-presets/', import.meta.url))
@@ -142,11 +145,18 @@ function allPatches(composed: ComposedProfile): PatchOptions[] {
 function composeProfile(
   name: string,
   patchFiles: readonly string[],
+  safeMode = false,
 ): ComposedProfile {
   const profile = prepareProfile(name)
   const homePatches = loadOptionalPatches(NAME, homePatchPath()) ?? []
   const overlays = patchFiles.flatMap(file => loadOverlayPatches(NAME, resolve(file)))
-  const bundlePatches = profile.layers.flatMap(layer => layer.patches)
+  // Safe mode: keep only the profile template's core bundles, so a crashing
+  // user plugin can never keep the shell from starting. Persisted bundles are
+  // untouched; the user exits safe mode to re-enable them one by one.
+  const layers = safeMode
+    ? profile.layers.filter(layer => (PROFILE_TEMPLATES[name] ?? DEFAULT_PROFILE_BUNDLES).includes(layer.packageName))
+    : profile.layers
+  const bundlePatches = layers.flatMap(layer => layer.patches)
   const rows = new Map<string, EntryOptions>()
   for (const row of composeEntries([bundlePatches, profile.patches, homePatches, overlays])) {
     if (typeof row.id === 'string') rows.set(row.id, row)
@@ -180,6 +190,8 @@ export interface RunProfileOptions {
   patchFiles: readonly string[]
   /** The invocation's inner arguments, handed to the tree through `ctx.cmdlineArgs`. */
   args: readonly string[]
+  /** Whether the safe-boot guard tracks this run; probes (health checks) opt out. */
+  safeModeTracking?: boolean
 }
 
 /**
@@ -205,9 +217,20 @@ function suppressShutdownError(ctx: Context, signal: AbortSignal, error: unknown
  * @returns the settled root context and the shutdown controller.
  */
 export async function runProfile(options: RunProfileOptions): Promise<{ ctx: Context; shutdown: ProcessShutdown }> {
-  const composed = composeProfile(options.profile, options.patchFiles)
+  const tracking = options.safeModeTracking ?? true
+  // Arm the guard before composing: a stale active-run marker (a previous boot
+  // that died without the graceful shutdown path) counts a failure and may
+  // engage safe mode, which composeProfile applies as core-only layers.
+  const guard = tracking ? armSafeBoot(options.profile) : { safeMode: false, safeModeEntered: false }
+  if (guard.safeModeEntered) {
+    process.stderr.write(`${NAME}: safe mode engaged after repeated failed boots; third-party plugins are skipped until you run: dsh plugin --profile ${options.profile} safe-mode off\n`)
+  }
+  const composed = composeProfile(options.profile, options.patchFiles, guard.safeMode)
   const app: { current?: Context } = {}
-  const shutdown = createProcessShutdown(async () => { await app.current?.fiber.dispose() })
+  const shutdown = createProcessShutdown(async () => {
+    if (tracking) disarmSafeBoot(options.profile)
+    await app.current?.fiber.dispose()
+  })
   const signalShutdown = new AbortController()
   const interrupt = (code: number): void => {
     signalShutdown.abort()

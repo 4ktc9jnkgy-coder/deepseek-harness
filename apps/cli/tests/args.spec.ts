@@ -104,3 +104,17 @@ describe('parseDshArgs', () => {
     expect(exitCode(['--version'])).toBe(0)
   })
 })
+
+describe('parseDshArgs --health-check', () => {
+  it('routes a health-check invocation and rejects it with config dumps', () => {
+    expect(parse(['--profile', 'web.trial-abc', '--health-check', '--port', '0']))
+      .toEqual({ mode: 'health-check', profile: 'web.trial-abc', patches: [], args: ['--port', '0'] })
+    expect(parse(['--profile', 'tui', '--health-check']))
+      .toEqual({ mode: 'health-check', profile: 'tui', patches: [], args: [] })
+    expect(exitCode(['--profile', 'tui', '--health-check', '--dump-config'])).toBe(1)
+  })
+
+  it('rejects parent --health-check on subcommands', () => {
+    expect(exitCode(['--health-check', 'plugin', '--profile', 'web', 'add', 'x'])).toBe(1)
+  })
+})

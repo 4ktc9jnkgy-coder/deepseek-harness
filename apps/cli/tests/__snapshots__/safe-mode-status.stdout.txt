@@ -1,0 +1,6 @@
+{
+  "profile": "web",
+  "safeMode": false,
+  "consecutiveFailures": 0,
+  "threshold": 2
+}
